@@ -6,6 +6,12 @@ import {
   SUBAGENT_STEP_TEXT_TAIL_CHARS,
   SUBAGENT_TOOL_OUTPUT_MAX_CHARS,
 } from '#/tui/constant/rendering';
+import {
+  addSpeedSample,
+  EMPTY_SPEED_TOTALS,
+  speedTokensPerSecond,
+  type SpeedTotals,
+} from '#/utils/usage/speed';
 import type { ToolResultBlockData } from '../types';
 import {
   argsRecord,
@@ -40,6 +46,7 @@ export interface SubagentActivityRecord {
   readonly parentToolCallId: string;
   model?: string;
   effort?: string;
+  speed: SpeedTotals;
   readonly steps: SubagentStepActivity[];
   totalSteps: number;
   status: 'running' | 'completed' | 'failed' | 'cancelled';
@@ -97,6 +104,7 @@ export class SubagentActivityStore {
       parentToolCallId: spawn.parentToolCallId,
       model: spawn.model,
       effort: spawn.effort,
+      speed: earlyActivity?.speed ?? EMPTY_SPEED_TOTALS,
       steps: earlyActivity?.steps ?? [],
       totalSteps: earlyActivity?.totalSteps ?? 0,
       status: 'running',
@@ -116,6 +124,18 @@ export class SubagentActivityStore {
 
   agentIds(): readonly string[] {
     return [...this.records.keys()];
+  }
+
+  totalSpeedTokPerSecond(agentIds: Iterable<string>): number | undefined {
+    let total = 0;
+    let measured = false;
+    for (const agentId of agentIds) {
+      const rate = speedTokensPerSecond(this.records.get(agentId)?.speed ?? EMPTY_SPEED_TOTALS);
+      if (rate === undefined) continue;
+      total += rate;
+      measured = true;
+    }
+    return measured ? total : undefined;
   }
 
   applyEvent(event: Event): void {
@@ -138,6 +158,15 @@ export class SubagentActivityStore {
             this.streamingArgs.delete(this.streamKey(record.agentId, call.id));
           }
         }
+        this.bump(record);
+        return;
+      }
+      case 'turn.step.completed': {
+        const record = this.recordFor(event.agentId);
+        record.speed = addSpeedSample(record.speed, {
+          outputTokens: event.usage?.output ?? 0,
+          streamDurationMs: event.llmStreamDurationMs ?? 0,
+        });
         this.bump(record);
         return;
       }

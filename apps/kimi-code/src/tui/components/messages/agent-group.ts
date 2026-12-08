@@ -10,6 +10,7 @@ import {
 import { DETACH_HINT_TEXT, MESSAGE_INDENT } from '#/tui/constant/rendering';
 import { STATUS_BULLET } from '#/tui/constant/symbols';
 import { currentTheme } from '#/tui/theme';
+import { formatSpeed } from '#/utils/usage/speed';
 import { formatTokenCount } from '#/utils/usage/usage-format';
 
 import { LeadingDecorationText } from './leading-decoration-text';
@@ -314,6 +315,11 @@ function formatStats(snap: ToolCallSubagentSnapshot): string {
   parts.push(`${String(snap.toolCount)} tool${snap.toolCount === 1 ? '' : 's'}`);
   if (snap.elapsedSeconds !== undefined) parts.push(formatElapsed(snap.elapsedSeconds));
   if (snap.tokens > 0) parts.push(formatTokens(snap.tokens));
+  const speed = formatSpeed({
+    outputTokens: snap.outputTokens,
+    streamDurationMs: snap.streamDurationMs,
+  });
+  if (speed !== undefined) parts.push(speed);
   return currentTheme.dim(` · ${parts.join(' · ')}`);
 }
 

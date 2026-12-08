@@ -69,6 +69,39 @@ describe('SubagentActivityStore', () => {
     expect(record?.version).toBeGreaterThan(0);
   });
 
+  it('accumulates step speed per agent and sums each measured agent rate', () => {
+    const store = new SubagentActivityStore();
+    store.ensureRecord(spawn());
+    store.ensureRecord(spawn({ agentId: 'agent-2', parentToolCallId: 'tc-2' }));
+    store.ensureRecord(spawn({ agentId: 'agent-3', parentToolCallId: 'tc-3' }));
+    store.applyEvent(ev({
+      type: 'turn.step.completed',
+      turnId: 1,
+      step: 0,
+      usage: { output: 200 },
+      llmStreamDurationMs: 5000,
+    }));
+    store.applyEvent(ev({
+      type: 'turn.step.completed',
+      turnId: 1,
+      step: 1,
+      usage: { output: 100 },
+      llmStreamDurationMs: 1000,
+    }));
+    store.applyEvent(ev({
+      agentId: 'agent-2',
+      type: 'turn.step.completed',
+      turnId: 1,
+      step: 0,
+      usage: { output: 40 },
+      llmStreamDurationMs: 2000,
+    }));
+
+    expect(store.get('agent-1')?.speed).toEqual({ outputTokens: 300, streamDurationMs: 6000 });
+    expect(store.totalSpeedTokPerSecond(['agent-1', 'agent-2', 'agent-3', 'missing'])).toBe(70);
+    expect(store.totalSpeedTokPerSecond(['agent-3', 'missing'])).toBeUndefined();
+  });
+
   it('shows a status fields update as the live output tail', () => {
     const store = new SubagentActivityStore();
     store.ensureRecord(spawn());

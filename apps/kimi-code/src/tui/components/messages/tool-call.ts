@@ -53,6 +53,7 @@ import { notifyResultState } from '#/tui/utils/notify-result';
 import { isExperimentalFlagEnabled } from '#/tui/commands/experimental-flags';
 import { decodeMcpToolName } from '#/tui/utils/mcp-tool-name';
 import { isRenderCacheEnabled } from '#/tui/utils/render-cache';
+import { EMPTY_SPEED_TOTALS, formatSpeed, type SpeedTotals } from '#/utils/usage/speed';
 import { formatTokenCount } from '#/utils/usage/usage-format';
 
 import { agentSwarmResultSummaryFromOutput } from './agent-swarm-progress';
@@ -164,6 +165,8 @@ export interface ToolCallSubagentSnapshot {
   readonly toolCount: number;
   readonly elapsedSeconds: number | undefined;
   readonly tokens: number;
+  readonly outputTokens: number;
+  readonly streamDurationMs: number;
   readonly isError: boolean;
   readonly errorText: string | undefined;
   readonly latestActivity: string | undefined;
@@ -901,6 +904,7 @@ export class ToolCallComponent extends Container {
   private backgroundTaskTerminalPhase: 'done' | 'failed' | undefined;
   private subagentContextTokens: number | undefined;
   private subagentUsage: TokenUsage | undefined;
+  private subagentSpeed: SpeedTotals = EMPTY_SPEED_TOTALS;
   private subagentModel: string | undefined;
   private subagentEffort: string | undefined;
   private subagentResultSummary: string | undefined;
@@ -1465,6 +1469,8 @@ export class ToolCallComponent extends Container {
       toolCount: finished,
       elapsedSeconds: this.getSubagentElapsedSeconds(),
       tokens,
+      outputTokens: this.subagentSpeed.outputTokens,
+      streamDurationMs: this.subagentSpeed.streamDurationMs,
       isError: derivedPhase === 'failed',
       errorText,
       latestActivity,
@@ -1706,6 +1712,20 @@ export class ToolCallComponent extends Container {
     this.syncSubagentElapsedTimer();
     this.headerText.setText(this.buildHeader());
     this.rebuildContent();
+    this.notifySnapshotChange();
+    this.ui?.requestRender();
+  }
+
+  setSubagentSpeed(totals: SpeedTotals): void {
+    if (
+      totals.outputTokens === this.subagentSpeed.outputTokens &&
+      totals.streamDurationMs === this.subagentSpeed.streamDurationMs
+    ) {
+      return;
+    }
+    this.subagentSpeed = totals;
+    this.headerText.setText(this.buildHeader());
+    this.invalidate();
     this.notifySnapshotChange();
     this.ui?.requestRender();
   }
@@ -2231,6 +2251,8 @@ export class ToolCallComponent extends Container {
           formatSubagentContextTokens(this.subagentContextTokens) ??
           formatSubagentTokens(this.subagentUsage);
         if (tokens !== undefined) parts.push(tokens);
+        const speed = formatSpeed(this.subagentSpeed);
+        if (speed !== undefined) parts.push(speed);
         break;
       }
       case 'failed':
@@ -2330,6 +2352,8 @@ export class ToolCallComponent extends Container {
           ? 0
           : usageTotal(this.subagentUsage);
     if (tokens > 0) parts.push(formatTokens(tokens));
+    const speed = formatSpeed(this.subagentSpeed);
+    if (speed !== undefined) parts.push(speed);
     return ` · ${parts.join(' · ')}`;
   }
 

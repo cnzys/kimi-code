@@ -1884,6 +1884,58 @@ describe('ToolCallComponent', () => {
     expect(component.getSubagentSnapshot().model).toBe('Kimi K2.5');
   });
 
+  it('shows average decode speed after subagent steps complete', () => {
+    const component = new ToolCallComponent(
+      {
+        id: 'call_agent_speed',
+        name: 'Agent',
+        args: { description: 'explore project' },
+      },
+      undefined,
+    );
+    component.onSubagentSpawned({
+      agentId: 'sub_speed_1',
+      agentName: 'explore',
+      runInBackground: false,
+    });
+    component.setSubagentSpeed({ outputTokens: 200, streamDurationMs: 5000 });
+    component.setSubagentSpeed({ outputTokens: 300, streamDurationMs: 6000 });
+
+    const out = strip(component.render(120).join('\n'));
+    expect(out).toContain('50.0 tok/s');
+    expect(component.getSubagentSnapshot().outputTokens).toBe(300);
+    expect(component.getSubagentSnapshot().streamDurationMs).toBe(6000);
+
+    component.markBackgrounded();
+    const backgroundedOut = strip(component.render(120).join('\n'));
+    expect(backgroundedOut).toContain('Backgrounded');
+    expect(backgroundedOut).toContain('50.0 tok/s');
+    component.dispose();
+  });
+
+  it('keeps speed already synced from the store when a subagent spawns', () => {
+    const component = new ToolCallComponent(
+      {
+        id: 'call_agent_speed_spawn',
+        name: 'Agent',
+        args: { description: 'explore project' },
+      },
+      undefined,
+    );
+    component.setSubagentSpeed({ outputTokens: 200, streamDurationMs: 5000 });
+    component.onSubagentSpawned({
+      agentId: 'sub_speed_spawn_1',
+      agentName: 'explore',
+      runInBackground: false,
+    });
+
+    const out = strip(component.render(120).join('\n'));
+    expect(out).toContain('40.0 tok/s');
+    expect(component.getSubagentSnapshot().outputTokens).toBe(200);
+    expect(component.getSubagentSnapshot().streamDurationMs).toBe(5000);
+    component.dispose();
+  });
+
   it('shows Backgrounded after a foreground subagent is detached, even after setResult', () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);

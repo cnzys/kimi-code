@@ -35,6 +35,7 @@ import { printableChar } from '#/tui/utils/printable-key';
 import { formatRelativeTime } from '#/tui/utils/relative-time';
 import { sanitizeShellOutput } from '#/tui/utils/shell-output';
 import { isSettlingClick } from '#/tui/utils/terminal-focus';
+import { formatSpeed, type SpeedTotals } from '#/utils/usage/speed';
 import {
   fitViewerLine as fitExactly,
   formatActionHint,
@@ -58,6 +59,7 @@ export interface TasksBrowserProps {
   readonly tailLoading: boolean;
   readonly flashMessage: string | undefined;
   readonly availableModels: Record<string, ModelAlias>;
+  readonly agentSpeed: SpeedTotals | undefined;
   readonly onSelect: (taskId: string) => void;
   readonly onToggleFilter: () => void;
   readonly onRefresh: () => void;
@@ -906,6 +908,10 @@ export class TasksBrowserApp extends VStack implements Focusable {
     }
     if (task.kind === 'agent' && task.thinkingEffort !== undefined) {
       lines.push(`${label('Effort:')}${value(task.thinkingEffort)}`);
+    }
+    if (task.kind === 'agent' && this.props.agentSpeed !== undefined) {
+      const speed = formatSpeed(this.props.agentSpeed);
+      if (speed !== undefined) lines.push(`${label('Speed:')}${value(speed)}`);
     }
     if (task.kind === 'question') {
       lines.push(`${label('Questions:')}${currentTheme.fg('textMuted', String(task.questionCount))}`);

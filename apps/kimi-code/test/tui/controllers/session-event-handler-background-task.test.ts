@@ -136,7 +136,11 @@ describe('SubAgentEventHandler — background agent cancelled transcript', () =>
 
   it('delivers a terminal status to a non-swarm foreground tool card when a subagent is cancelled', () => {
     const { handler, host } = makeSubagentHandler();
-    const tc = { onSubagentSpawned: vi.fn(), onSubagentFailed: vi.fn() };
+    const tc = {
+      onSubagentSpawned: vi.fn(),
+      onSubagentFailed: vi.fn(),
+      setSubagentSpeed: vi.fn(),
+    };
     (host.streamingUI.getToolComponent as ReturnType<typeof vi.fn>).mockReturnValue(tc);
     handler.handleLifecycleEvent(spawnEvent('a1', false));
 
@@ -201,7 +205,7 @@ function makeSessionEventHost() {
       transcriptContainer: { addChild: vi.fn() },
       transcriptEntries,
       tasksBrowser: undefined,
-      footer: { setBackgroundCounts: vi.fn() },
+      footer: { setBackgroundCounts: vi.fn(), setStreamingSpeed: vi.fn() },
       ui: { requestRender: vi.fn() },
     },
     session: { id: 's1' },
@@ -323,6 +327,102 @@ describe('SessionEventHandler — background.task.terminated', () => {
     );
 
     expect(store.get('agent-7')).toBeUndefined();
+  });
+});
+
+describe('SessionEventHandler — background agent speed', () => {
+  function agentTaskStarted(agentId: string, detached: boolean): Event {
+    return {
+      sessionId: 's1',
+      agentId: 'main',
+      type: 'background.task.started',
+      info: {
+        taskId: `task-${agentId}`,
+        kind: 'agent',
+        agentId,
+        parentToolCallId: `tc-${agentId}`,
+        description: `task ${agentId}`,
+        status: 'running',
+        detached,
+        startedAt: 0,
+        endedAt: null,
+      },
+    } as unknown as Event;
+  }
+
+  function childStepCompleted(agentId: string, output: number, streamDurationMs: number): Event {
+    return {
+      sessionId: 's1',
+      agentId,
+      type: 'turn.step.completed',
+      turnId: 1,
+      step: 0,
+      usage: { output },
+      llmStreamDurationMs: streamDurationMs,
+    } as unknown as Event;
+  }
+
+  it('aggregates only running background agents and refreshes on child steps', () => {
+    const host = makeSessionEventHost() as ConstructorParameters<typeof SessionEventHandler>[0];
+    const handler = new SessionEventHandler(host);
+    handler.handleEvent(agentTaskStarted('agent-1', true), vi.fn());
+    handler.handleEvent(agentTaskStarted('agent-2', true), vi.fn());
+    handler.handleEvent(agentTaskStarted('agent-foreground', false), vi.fn());
+    handler.handleEvent(
+      {
+        sessionId: 's1',
+        agentId: 'main',
+        type: 'background.task.started',
+        info: {
+          taskId: 'bash-1',
+          kind: 'process',
+          command: 'sleep 10',
+          description: 'sleep',
+          status: 'running',
+          pid: 1,
+          exitCode: null,
+          startedAt: 0,
+          endedAt: null,
+        },
+      } as unknown as Event,
+      vi.fn(),
+    );
+
+    handler.handleEvent(childStepCompleted('agent-1', 200, 5000), vi.fn());
+    handler.handleEvent(childStepCompleted('agent-1', 100, 1000), vi.fn());
+    handler.handleEvent(childStepCompleted('agent-2', 40, 2000), vi.fn());
+    handler.handleEvent(childStepCompleted('agent-foreground', 1000, 1000), vi.fn());
+
+    expect(host.state.footer.setBackgroundCounts).toHaveBeenLastCalledWith({
+      bashTasks: 1,
+      agentTasks: 3,
+      agentSpeedTokPerSecond: 70,
+    });
+
+    handler.handleEvent(
+      {
+        sessionId: 's1',
+        agentId: 'main',
+        type: 'background.task.terminated',
+        info: {
+          taskId: 'task-agent-2',
+          kind: 'agent',
+          agentId: 'agent-2',
+          description: 'task agent-2',
+          status: 'completed',
+          detached: true,
+          startedAt: 0,
+          endedAt: 1,
+        },
+      } as unknown as Event,
+      vi.fn(),
+    );
+
+    expect(host.state.footer.setBackgroundCounts).toHaveBeenLastCalledWith({
+      bashTasks: 1,
+      agentTasks: 2,
+      agentSpeedTokPerSecond: 50,
+    });
   });
 });
 

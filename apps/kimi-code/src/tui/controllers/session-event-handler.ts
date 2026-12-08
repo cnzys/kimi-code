@@ -81,6 +81,16 @@ import { currentTheme } from '#/tui/theme';
 import type { ColorToken } from '#/tui/theme';
 import { errorReportHintLine } from '../constant/feedback';
 import { formatStepDebugTiming } from '#/utils/usage/debug-timing';
+import {
+  addSpeedSample,
+  addStreamedChars,
+  EMPTY_SPEED_TOTALS,
+  EMPTY_STREAM_CHAR_COUNTS,
+  formatSpeed,
+  streamedTokenEstimate,
+  type SpeedTotals,
+  type StreamCharCounts,
+} from '#/utils/usage/speed';
 import { isTurnPromptEvent, isTurnSteerEvent, isUserSteerOrigin } from '../utils/steer-delivery';
 import { nextTranscriptId } from '../utils/transcript-id';
 import { isToolCallId } from '../utils/turn-timeline';
@@ -215,6 +225,9 @@ export class SessionEventHandler {
   private queuedGoalPromotionInFlight = false;
   private queuedGoalPromotionTimer: ReturnType<typeof setTimeout> | undefined;
   private stepRetryAttemptTimer: ReturnType<typeof setTimeout> | undefined;
+  private turnSpeed: SpeedTotals = EMPTY_SPEED_TOTALS;
+  private liveStreamStartedAtMs: number | undefined;
+  private liveStreamChars: StreamCharCounts = EMPTY_STREAM_CHAR_COUNTS;
   private readonly toolStatuses = new Map<string, string>();
 
   resetRuntimeState(): void {
@@ -240,6 +253,9 @@ export class SessionEventHandler {
     this.queuedGoalPromotionInFlight = false;
     this.clearQueuedGoalPromotionTimer();
     this.clearStepRetryAttemptTimer();
+    this.turnSpeed = EMPTY_SPEED_TOTALS;
+    this.resetLiveStreamSample();
+    this.host.state.footer.setStreamingSpeed(undefined);
     this.stopAllMcpServerStatusSpinners();
   }
 
@@ -401,6 +417,9 @@ export class SessionEventHandler {
     this.host.streamingUI.timeline.turnStarted();
     this.host.acknowledgeSteerTurnStarted?.(event.promptId);
     this.host.handleTurnStarted?.(event);
+    this.turnSpeed = EMPTY_SPEED_TOTALS;
+    this.resetLiveStreamSample();
+    this.host.state.footer.setStreamingSpeed(undefined);
     this.currentTurnHasAssistantText = false;
     if (event.origin?.kind === 'plugin_command') {
       this.pluginCommandTurns.set(String(event.turnId), event.origin.pluginId);
@@ -421,6 +440,26 @@ export class SessionEventHandler {
       streamingPhase: 'waiting',
       streamingStartTime: Date.now(),
     });
+  }
+
+  private noteStreamedDelta(delta: string): void {
+    if (delta.length === 0) return;
+    const now = Date.now();
+    if (this.liveStreamStartedAtMs === undefined) {
+      this.liveStreamStartedAtMs = now;
+    }
+    this.liveStreamChars = addStreamedChars(this.liveStreamChars, delta);
+    this.host.state.footer.setStreamingSpeed({
+      outputTokens: this.turnSpeed.outputTokens + streamedTokenEstimate(this.liveStreamChars),
+      streamDurationMs:
+        this.turnSpeed.streamDurationMs + Math.max(0, now - this.liveStreamStartedAtMs),
+    });
+    this.host.state.ui.requestRender();
+  }
+
+  private resetLiveStreamSample(): void {
+    this.liveStreamStartedAtMs = undefined;
+    this.liveStreamChars = EMPTY_STREAM_CHAR_COUNTS;
   }
 
   private handleCronFired(event: CronFiredEvent): void {
@@ -470,6 +509,10 @@ export class SessionEventHandler {
     }
     this.host.streamingUI.resetToolUi();
     this.host.streamingUI.finalizeTurn(sendQueued);
+    this.resetLiveStreamSample();
+    this.host.state.footer.setStreamingSpeed(this.turnSpeed);
+    this.host.state.ui.requestRender();
+    if (event.reason === 'completed') this.appendTurnSpeedSummary(String(event.turnId));
     this.host.handlePromptPredictionTurnEnded?.(event);
     this.host.recordSessionActivity();
     this.renderPendingModelBlockedFallback();
@@ -497,6 +540,7 @@ export class SessionEventHandler {
   }
 
   private handleStepBegin(event: TurnStepStartedEvent): void {
+    this.resetLiveStreamSample();
     this.host.streamingUI.timeline.abandonUnstarted();
     this.host.streamingUI.flushNow();
     this.host.streamingUI.setStep(event.step);
@@ -519,6 +563,13 @@ export class SessionEventHandler {
     this.host.streamingUI.flushNow();
     this.clearStepRetry();
     this.host.recordSessionActivity();
+    this.turnSpeed = addSpeedSample(this.turnSpeed, {
+      outputTokens: event.usage?.output ?? 0,
+      streamDurationMs: event.llmStreamDurationMs ?? 0,
+    });
+    this.resetLiveStreamSample();
+    this.host.state.footer.setStreamingSpeed(this.turnSpeed);
+    this.host.state.ui.requestRender();
     this.maybeShowDebugTiming(event);
 
     if (event.providerFinishReason === 'filtered') {
@@ -548,11 +599,17 @@ export class SessionEventHandler {
 
   private handleStepStreamReset(event: TurnStepStreamResetEvent): void {
     if (event.step !== this.host.streamingUI.getTurnContext().step) return;
+    this.resetLiveStreamSample();
+    this.host.state.footer.setStreamingSpeed(this.turnSpeed);
+    this.host.state.ui.requestRender();
     this.host.streamingUI.discardStepOutput();
     this.currentTurnHasAssistantText = this.turnHadAssistantTextBeforeStep;
   }
 
   private handleStepRetrying(event: TurnStepRetryingEvent): void {
+    this.resetLiveStreamSample();
+    this.host.state.footer.setStreamingSpeed(this.turnSpeed);
+    this.host.state.ui.requestRender();
     this.host.streamingUI.timeline.abandonUnstarted();
     this.host.patchLivePane({ mode: 'waiting' });
     this.host.setAppState({
@@ -587,6 +644,19 @@ export class SessionEventHandler {
       clearTimeout(this.stepRetryAttemptTimer);
       this.stepRetryAttemptTimer = undefined;
     }
+  }
+
+  private appendTurnSpeedSummary(turnId: string): void {
+    const speed = formatSpeed(this.turnSpeed);
+    this.turnSpeed = EMPTY_SPEED_TOTALS;
+    if (speed === undefined) return;
+    this.host.appendTranscriptEntry({
+      id: nextTranscriptId(),
+      kind: 'status',
+      turnId,
+      renderMode: 'plain',
+      content: `Model speed · ${speed}`,
+    });
   }
 
   private maybeShowDebugTiming(event: TurnStepCompletedEvent): void {
@@ -639,6 +709,7 @@ export class SessionEventHandler {
   }
 
   private handleThinkingDelta(event: ThinkingDeltaEvent): void {
+    this.noteStreamedDelta(event.delta);
     const { state, streamingUI } = this.host;
     if (event.delta.trim().length === 0 && !streamingUI.hasThinkingDraft()) return;
     streamingUI.timeline.thinkingDelta(event.delta);
@@ -651,6 +722,7 @@ export class SessionEventHandler {
   }
 
   private handleAssistantDelta(event: AssistantDeltaEvent): void {
+    this.noteStreamedDelta(event.delta);
     const { state, streamingUI } = this.host;
     streamingUI.timeline.textDelta();
     if (streamingUI.hasThinkingDraft()) {
@@ -727,6 +799,7 @@ export class SessionEventHandler {
   }
 
   private handleToolCallDelta(event: ToolCallDeltaEvent): void {
+    this.noteStreamedDelta(event.argumentsPart ?? '');
     if (!isToolCallId(event.toolCallId)) return;
     const { state, streamingUI } = this.host;
     streamingUI.timeline.callDelta(event.toolCallId, event.name);
@@ -1396,6 +1469,7 @@ export class SessionEventHandler {
     const { state } = this.host;
     let bashTasks = 0;
     let agentTasks = 0;
+    const backgroundAgentIds: string[] = [];
     for (const info of this.backgroundTasks.values()) {
       if (
         info.status === 'completed' ||
@@ -1408,11 +1482,19 @@ export class SessionEventHandler {
       }
       if (info.kind === 'agent') {
         agentTasks += 1;
+        if (info.detached !== false && info.agentId !== undefined) {
+          backgroundAgentIds.push(info.agentId);
+        }
       } else {
         bashTasks += 1;
       }
     }
-    state.footer.setBackgroundCounts({ bashTasks, agentTasks });
+    state.footer.setBackgroundCounts({
+      bashTasks,
+      agentTasks,
+      agentSpeedTokPerSecond:
+        this.subAgentEventHandler.activityStore.totalSpeedTokPerSecond(backgroundAgentIds),
+    });
     state.ui.requestRender();
   }
 }

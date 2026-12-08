@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AgentActivityViewer, formatSubagentActivityPreview } from '#/tui/components/dialogs/agent-activity-viewer';
 import type { SubagentActivityRecord } from '#/tui/controllers/subagent-activity-store';
+import { EMPTY_SPEED_TOTALS } from '#/utils/usage/speed';
 
 const ANSI_SGR = /\[[0-9;]*m/g;
 function strip(text: string): string {
@@ -59,6 +60,7 @@ function record(overrides: Partial<SubagentActivityRecord> = {}): SubagentActivi
     agentName: 'explore',
     description: 'find things',
     parentToolCallId: 'tc-1',
+    speed: EMPTY_SPEED_TOTALS,
     steps: [],
     totalSteps: 0,
     status: 'running',

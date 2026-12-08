@@ -40,15 +40,25 @@ function makeSwarmHandler() {
     },
     appendTranscriptEntry: vi.fn(),
     btwPanelController: { routeEvent: vi.fn(() => false) },
+    tasksBrowserController: { repaint: vi.fn() },
     updateActivityPane: vi.fn(),
   };
+  const syncBackgroundAgentBadge = vi.fn();
   const handler = new SubAgentEventHandler(host as never, {
     backgroundTasks: new Map(),
     backgroundTaskTranscriptedTerminal: new Set(),
     backgroundTaskTerminalEntries: new Map(),
-    syncBackgroundAgentBadge: vi.fn(),
+    syncBackgroundAgentBadge,
   });
-  return { handler, host, programStatus, requestRender, transcriptContainer, dockChild };
+  return {
+    handler,
+    host,
+    programStatus,
+    requestRender,
+    transcriptContainer,
+    dockChild,
+    syncBackgroundAgentBadge,
+  };
 }
 
 function swarmComponentOf(transcriptContainer: { addChild: ReturnType<typeof vi.fn> }) {
@@ -186,6 +196,95 @@ describe('SubAgentEventHandler — program status', () => {
 
     handler.handleLifecycleEvent(lifecycleEvent('subagent.completed', 'child-1', 'tc-1'));
     expect(programStatus.completeSubagent).toHaveBeenCalledWith('child-1');
+  });
+});
+
+function childStepCompletedEvent(subagentId: string): Event {
+  return {
+    sessionId: 's1',
+    agentId: subagentId,
+    type: 'turn.step.completed',
+    turnId: 1,
+    step: 1,
+    usage: { output: 200, inputOther: 10, inputCacheRead: 0, inputCacheCreation: 0 },
+    llmStreamDurationMs: 5000,
+  } as unknown as Event;
+}
+
+describe('SubAgentEventHandler — decode speed', () => {
+  it('pushes the store speed to the tool card when a child step completes', () => {
+    const { handler, host, syncBackgroundAgentBadge } = makeSwarmHandler();
+    const toolCall = {
+      setSubagentMeta: vi.fn(),
+      setSubagentSpeed: vi.fn(),
+      onSubagentSpawned: vi.fn(),
+    };
+    vi.mocked(host.streamingUI.getToolComponent).mockReturnValue(toolCall as never);
+    handler.handleLifecycleEvent(lifecycleEvent('subagent.spawned', 'child-1', 'tc-1'));
+    toolCall.setSubagentSpeed.mockClear();
+
+    handler.routeChildAgentEvent(childStepCompletedEvent('child-1'));
+
+    expect(toolCall.setSubagentSpeed).toHaveBeenCalledWith({
+      outputTokens: 200,
+      streamDurationMs: 5000,
+    });
+    expect(handler.activityStore.get('child-1')?.speed).toEqual({
+      outputTokens: 200,
+      streamDurationMs: 5000,
+    });
+    expect(syncBackgroundAgentBadge).toHaveBeenCalledTimes(1);
+    expect(host.tasksBrowserController.repaint).toHaveBeenCalledTimes(1);
+  });
+
+  it('syncs accumulated speed onto a tool card that appears after steps completed', () => {
+    const { handler, host } = makeSwarmHandler();
+    handler.handleLifecycleEvent(lifecycleEvent('subagent.spawned', 'child-1', 'tc-1'));
+    handler.routeChildAgentEvent(childStepCompletedEvent('child-1'));
+
+    const toolCall = {
+      setSubagentMeta: vi.fn(),
+      setSubagentSpeed: vi.fn(),
+      appendSubagentText: vi.fn(),
+    };
+    vi.mocked(host.streamingUI.getToolComponent).mockReturnValue(toolCall as never);
+    handler.routeChildAgentEvent(childEvent('assistant.delta', 'child-1'));
+
+    expect(toolCall.setSubagentSpeed).toHaveBeenCalledWith({
+      outputTokens: 200,
+      streamDurationMs: 5000,
+    });
+  });
+
+  it('pushes the store speed to the tool card when the agent spawns', () => {
+    const { handler, host } = makeSwarmHandler();
+    const toolCall = {
+      setSubagentMeta: vi.fn(),
+      setSubagentSpeed: vi.fn(),
+      onSubagentSpawned: vi.fn(),
+      updateSubagentMetrics: vi.fn(),
+    };
+    vi.mocked(host.streamingUI.getToolComponent).mockReturnValue(toolCall as never);
+    vi.mocked(host.streamingUI.getActiveToolCall).mockReturnValue({
+      id: 'tc-1',
+      name: 'Agent',
+      args: { description: 'task child-1' },
+      step: 0,
+      turnId: 1,
+    } as never);
+
+    handler.routeChildAgentEvent(childStepCompletedEvent('child-1'));
+    handler.handleLifecycleEvent(lifecycleEvent('subagent.spawned', 'child-1', 'tc-1'));
+
+    expect(toolCall.onSubagentSpawned).toHaveBeenCalledWith({
+      agentId: 'child-1',
+      agentName: 'explore',
+      runInBackground: false,
+    });
+    expect(toolCall.setSubagentSpeed).toHaveBeenCalledWith({
+      outputTokens: 200,
+      streamDurationMs: 5000,
+    });
   });
 });
 

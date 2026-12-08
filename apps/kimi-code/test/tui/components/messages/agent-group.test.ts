@@ -159,6 +159,27 @@ describe('AgentGroupComponent', () => {
     running.dispose();
   });
 
+  it('shows decode speed in grouped agent rows', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const ui = stubTui();
+    const group = new AgentGroupComponent(ui);
+    const agent = createAgent('call_agent_1', 'inspect project', 'explore', ui);
+    agent.setSubagentSpeed({ outputTokens: 200, streamDurationMs: 5000 });
+    startAgent(agent, 'call_agent_1', 'explore');
+    group.attach('call_agent_1', agent);
+
+    expect(renderText(group)).toContain('40.0 tok/s');
+
+    agent.markBackgrounded();
+    const backgrounded = renderText(group);
+    expect(backgrounded).toContain('◐ backgrounded');
+    expect(backgrounded).toContain('40.0 tok/s');
+
+    group.dispose();
+    agent.dispose();
+  });
+
   it('shows the Ctrl+B hint while agents are running and hides it once all are backgrounded', () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);

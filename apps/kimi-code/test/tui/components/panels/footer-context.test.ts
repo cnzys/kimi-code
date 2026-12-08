@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import chalk from 'chalk';
 
 import { FooterComponent, formatFooterGitBadge, buildWeightedTips } from '#/tui/components/chrome/footer';
+import { currentTheme } from '#/tui/theme';
 import { darkColors } from '#/tui/theme/colors';
 import type { AppState } from '#/tui/types';
 
@@ -48,7 +49,7 @@ describe('FooterComponent — context NaN resilience', () => {
     const fc = new FooterComponent(baseState({ contextUsage: Number.NaN }));
     const out = strip(fc.render(120).join(''));
     expect(out).not.toMatch(/NaN/);
-    expect(out).toMatch(/context: 0%/);
+    expect(out).toMatch(/context 0%/);
   });
 
   it('undefined-ish (coerced) usage → renders 0%', () => {
@@ -57,25 +58,25 @@ describe('FooterComponent — context NaN resilience', () => {
     );
     const out = strip(fc.render(120).join(''));
     expect(out).not.toMatch(/NaN/);
-    expect(out).toMatch(/context: 0%/);
+    expect(out).toMatch(/context 0%/);
   });
 
   it('clamps ratios above 1.0 → renders 100%', () => {
     const fc = new FooterComponent(baseState({ contextUsage: 1.5 }));
     const out = strip(fc.render(120).join(''));
-    expect(out).toMatch(/context: 100%/);
+    expect(out).toMatch(/context 100%/);
   });
 
   it('ratio 0.427 → renders 43% (ceiled whole percent)', () => {
     const fc = new FooterComponent(baseState({ contextUsage: 0.427 }));
     const out = strip(fc.render(200).join(''));
-    expect(out).toMatch(/context: 43%/);
+    expect(out).toMatch(/context 43%/);
   });
 
   it('tiny non-zero usage → renders 1% (ceil floor)', () => {
     const fc = new FooterComponent(baseState({ contextUsage: 0.0004 }));
     const out = strip(fc.render(200).join(''));
-    expect(out).toMatch(/context: 1%/);
+    expect(out).toMatch(/context 1%/);
   });
 
   it('valid tokens/maxTokens → percent from tokens, counts in 1024 units', () => {
@@ -87,7 +88,7 @@ describe('FooterComponent — context NaN resilience', () => {
       }),
     );
     const out = strip(fc.render(200).join(''));
-    expect(out).toMatch(/context: 42% \(420k\/1M\)/);
+    expect(out).toMatch(/context 42% \(420k\/1M\)/);
   });
 
   it('tokens provided but max=0 → falls back to percent-only, no division-by-zero artefact', () => {
@@ -96,7 +97,7 @@ describe('FooterComponent — context NaN resilience', () => {
     );
     const out = strip(fc.render(200).join(''));
     expect(out).not.toMatch(/Infinity|NaN/);
-    expect(out).toMatch(/context: 0%/);
+    expect(out).toMatch(/context 0%/);
     expect(out).not.toMatch(/\(500\//);
   });
 
@@ -108,7 +109,7 @@ describe('FooterComponent — context NaN resilience', () => {
     const out = strip(footer.render(200).join(''));
     expect(out).toContain('kimi-k2-5');
     expect(out).not.toContain(' k2 ');
-    expect(out).toMatch(/context: 50%/);
+    expect(out).toMatch(/context 50%/);
   });
 
   it('shows "thinking" label when thinking is enabled, hides it when disabled', () => {
@@ -126,7 +127,7 @@ describe('FooterComponent — context NaN resilience', () => {
 
     const [, line2] = footer.render(120);
     expect(strip(line2 ?? '')).toContain('Press Ctrl-C again to exit');
-    expect(strip(line2 ?? '')).toContain('context: 0%');
+    expect(strip(line2 ?? '')).toContain('context 0%');
   });
 
   it('highlights the pull request badge separately from git status text', () => {
@@ -160,6 +161,85 @@ describe('FooterComponent — context NaN resilience', () => {
     } finally {
       chalk.level = previousLevel;
     }
+  });
+});
+
+describe('FooterComponent — streaming speed on the context line', () => {
+  const speedState = baseState({ contextUsage: 0.37, maxContextTokens: 0 });
+  const speedTotals = { outputTokens: 200, streamDurationMs: 5000 };
+
+  it('renders the speed left of the context, right-aligned, separated by a middle dot', () => {
+    const footer = new FooterComponent(speedState);
+    footer.setStreamingSpeed(speedTotals);
+
+    const line2 = strip(footer.render(120)[1] ?? '');
+    expect(line2).toContain('40.0 tok/s · context 37%');
+    expect(line2.indexOf('40.0 tok/s')).toBeLessThan(line2.indexOf('context 37%'));
+  });
+
+  it('colors the speed with textDim while the context keeps text', () => {
+    const previousLevel = chalk.level;
+    chalk.level = 3;
+    try {
+      const footer = new FooterComponent(speedState);
+      footer.setStreamingSpeed(speedTotals);
+
+      const line2 = footer.render(120)[1] ?? '';
+      const speedIndex = line2.indexOf('40.0 tok/s');
+      const contextIndex = line2.indexOf('context 37%');
+      expect(speedIndex).toBeGreaterThan(0);
+      expect(contextIndex).toBeGreaterThan(speedIndex);
+      expect(line2.slice(0, speedIndex).endsWith(hexToSgr(currentTheme.palette.textDim))).toBe(
+        true,
+      );
+      expect(line2.slice(0, contextIndex).endsWith(hexToSgr(currentTheme.palette.text))).toBe(
+        true,
+      );
+    } finally {
+      chalk.level = previousLevel;
+    }
+  });
+
+  it('omits the speed when no totals are set, and again after clearing', () => {
+    const footer = new FooterComponent(speedState);
+    expect(strip(footer.render(120)[1] ?? '')).not.toContain('tok/s');
+
+    footer.setStreamingSpeed(speedTotals);
+    expect(strip(footer.render(120)[1] ?? '')).toContain('40.0 tok/s');
+
+    footer.setStreamingSpeed(undefined);
+    expect(strip(footer.render(120)[1] ?? '')).not.toContain('tok/s');
+  });
+
+  it('shrinks the hint to keep hint, speed and context on one line', () => {
+    const footer = new FooterComponent(speedState);
+    footer.setStreamingSpeed(speedTotals);
+    footer.setTransientHint('Thinking about the next step');
+
+    const out = strip(footer.render(60)[1] ?? '');
+    expect(out).toContain('Thinking about the next step');
+    expect(out).toContain('40.0 tok/s · context 37%');
+    expect(out.length).toBeLessThanOrEqual(60);
+  });
+
+  it('truncates a too-long hint before dropping the speed', () => {
+    const footer = new FooterComponent(speedState);
+    footer.setStreamingSpeed(speedTotals);
+    footer.setTransientHint('x'.repeat(100));
+
+    const out = strip(footer.render(60)[1] ?? '');
+    expect(out).toContain('40.0 tok/s · context 37%');
+    expect(out).toContain('…');
+    expect(out.length).toBeLessThanOrEqual(60);
+  });
+
+  it('drops the speed but keeps the context when the terminal is too narrow', () => {
+    const footer = new FooterComponent(speedState);
+    footer.setStreamingSpeed(speedTotals);
+
+    const out = strip(footer.render(23)[1] ?? '');
+    expect(out).toContain('context 37%');
+    expect(out).not.toContain('tok/s');
   });
 });
 

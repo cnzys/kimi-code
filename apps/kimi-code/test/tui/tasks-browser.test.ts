@@ -70,6 +70,7 @@ function makeProps(overrides: Partial<TasksBrowserProps> = {}): TasksBrowserProp
     tailLoading: false,
     flashMessage: undefined,
     availableModels: {},
+    agentSpeed: undefined,
     onSelect: vi.fn(),
     onToggleFilter: vi.fn(),
     onRefresh: vi.fn(),
@@ -234,6 +235,42 @@ describe('TasksBrowserApp — full-screen rendering', () => {
     expect(out).toContain('kimi-code/k3-256k');
     expect(out).toContain('Effort:');
     expect(out).toContain('low');
+  });
+
+  it('shows speed for agent tasks but not for process or question tasks', () => {
+    const agentSpeed = { outputTokens: 1230, streamDurationMs: 30_000 };
+    const agent = makeApp({
+      tasks: [
+        task({
+          taskId: 'agent-aaaaaaaa',
+          kind: 'agent',
+          agentId: 'agent-1',
+        }),
+      ],
+      selectedTaskId: 'agent-aaaaaaaa',
+      agentSpeed,
+    });
+    const agentOut = strip(agent.render(120).join('\n'));
+    expect(agentOut).toContain('Speed:');
+    expect(agentOut).toContain('41.0 tok/s');
+
+    const nonAgentTasks = [
+      task({ taskId: 'bash-aaaaaaaa', kind: 'process' }),
+      task({
+        taskId: 'question-aaaaaaaa',
+        kind: 'question',
+        questionCount: 1,
+      }),
+    ];
+    for (const selected of nonAgentTasks) {
+      const out = strip(
+        makeApp({ tasks: [selected], selectedTaskId: selected.taskId, agentSpeed })
+          .render(120)
+          .join('\n'),
+      );
+      expect(out).not.toContain('Speed:');
+      expect(out).not.toContain('tok/s');
+    }
   });
 
   it('shows the agent model on a secondary line under the task row', () => {
@@ -877,6 +914,43 @@ describe('TasksBrowserController — opening an agent task', () => {
     const browser = state.tasksBrowser as { tailOutput?: string };
     expect(browser.tailOutput).toContain('── step 0 ──');
     expect(browser.tailOutput).toContain('✓ Used Grep (foo) · 2 matches across 2 files');
+    controller.close();
+  });
+
+  it('feeds the selected agent speed from the activity store and refreshes it', async () => {
+    const store = new SubagentActivityStore();
+    const info = agentTaskInfo(store);
+    store.applyEvent({
+      sessionId: 's1',
+      agentId: 'agent-1',
+      type: 'turn.step.completed',
+      turnId: 1,
+      step: 0,
+      usage: { output: 200 },
+      llmStreamDurationMs: 5000,
+    } as Event);
+    const { host, state } = makeControllerHost([info], store);
+    const controller = new TasksBrowserController(host as never);
+    await controller.show();
+
+    expect(strip(state.tasksBrowser!.component.render(120).join('\n'))).toContain(
+      '40.0 tok/s',
+    );
+
+    store.applyEvent({
+      sessionId: 's1',
+      agentId: 'agent-1',
+      type: 'turn.step.completed',
+      turnId: 1,
+      step: 1,
+      usage: { output: 100 },
+      llmStreamDurationMs: 1000,
+    } as Event);
+    controller.repaint();
+
+    expect(strip(state.tasksBrowser!.component.render(120).join('\n'))).toContain(
+      '50.0 tok/s',
+    );
     controller.close();
   });
 
