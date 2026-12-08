@@ -93,6 +93,33 @@ describe('FooterComponent — background task / agent badges', () => {
     expect(out).not.toMatch(/agents? running/);
   });
 
+  it('appends the combined agent speed and restores the original badge without a sample', () => {
+    const footer = new FooterComponent(baseState());
+    footer.setBackgroundCounts({
+      bashTasks: 0,
+      agentTasks: 2,
+      agentSpeedTokPerSecond: 42.5,
+    });
+    expect(strip(footer.render(120)[0]!)).toContain(
+      '[2 agents running · 42.5 tok/s]',
+    );
+
+    footer.setBackgroundCounts({ bashTasks: 0, agentTasks: 2 });
+    const withoutSample = strip(footer.render(120)[0]!);
+    expect(withoutSample).toContain('[2 agents running]');
+    expect(withoutSample).not.toContain('tok/s');
+  });
+
+  it('does not render a separate speed badge when no agents are running', () => {
+    const footer = new FooterComponent(baseState());
+    footer.setBackgroundCounts({
+      bashTasks: 0,
+      agentTasks: 0,
+      agentSpeedTokPerSecond: 42.5,
+    });
+    expect(strip(footer.render(120)[0]!)).not.toContain('tok/s');
+  });
+
   it('drops the badges when terminal is too narrow to fit them', () => {
     const footer = new FooterComponent(baseState());
     footer.setBackgroundCounts({ bashTasks: 4, agentTasks: 3 });

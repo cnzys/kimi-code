@@ -101,6 +101,7 @@ export class TasksBrowserController {
         tailLoading: selectedTaskId !== undefined,
         flashMessage: undefined,
         availableModels: state.appState.availableModels,
+        agentSpeed: this.agentActivity(tasks.find((task) => task.taskId === selectedTaskId))?.speed,
         requestRender: () => {
           state.ui.requestRender();
         },
@@ -282,6 +283,9 @@ export class TasksBrowserController {
   }
 
   private pushProps(browser: TasksBrowserState): void {
+    const selectedTask = browser.selectedTaskId === undefined
+      ? undefined
+      : browser.tasks.get(browser.selectedTaskId);
     browser.component.setProps({
       tasks: [...browser.tasks.values()],
       filter: browser.filter,
@@ -290,6 +294,7 @@ export class TasksBrowserController {
       tailLoading: browser.tailLoading,
       flashMessage: browser.flashMessage,
       availableModels: this.host.state.appState.availableModels,
+      agentSpeed: this.agentActivity(selectedTask)?.speed,
       requestRender: () => {
         this.host.state.ui.requestRender();
       },

@@ -92,6 +92,10 @@ export class SubAgentEventHandler {
     }
 
     this.activityStore.applyEvent(event);
+    if (event.type === 'turn.step.completed') {
+      this.deps.syncBackgroundAgentBadge();
+      this.host.tasksBrowserController.repaint();
+    }
 
     const info = this.subagentInfo.get(childAgentId);
     if (info === undefined || info.parentToolCallId.length === 0) return true;
@@ -106,6 +110,8 @@ export class SubAgentEventHandler {
     const toolCall = this.host.streamingUI.getToolComponent(parentToolCallId);
     if (toolCall === undefined) return true;
     toolCall.setSubagentMeta(childAgentId, info.name);
+    const speed = this.activityStore.get(childAgentId, parentToolCallId)?.speed;
+    if (speed !== undefined) toolCall.setSubagentSpeed(speed);
 
     if (event.type === 'hook.result') {
       toolCall.appendSubagentText(formatHookResultPlain(event), 'text');
@@ -541,6 +547,8 @@ export class SubAgentEventHandler {
       agentName: event.subagentName,
       runInBackground: event.runInBackground,
     });
+    const speed = this.activityStore.get(event.subagentId, event.parentToolCallId)?.speed;
+    if (speed !== undefined) tc.setSubagentSpeed(speed);
     if (modelDisplay !== undefined || effortDisplay !== undefined) {
       tc.updateSubagentMetrics({ modelDisplay, effortDisplay });
     }

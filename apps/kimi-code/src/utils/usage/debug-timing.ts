@@ -1,3 +1,4 @@
+import { MIN_STREAM_MS_FOR_TPS } from './speed';
 import { formatTokenCount } from './usage-format';
 
 interface DebugTokenUsage {
@@ -17,8 +18,6 @@ export interface StepTimingInput {
   readonly llmClientBlockedMs?: number;
   readonly usage?: DebugTokenUsage;
 }
-
-const MIN_STREAM_MS_FOR_TPS = 50;
 
 export function formatStepDebugTiming(input: StepTimingInput): string | undefined {
   const latency = input.llmFirstTokenLatencyMs;

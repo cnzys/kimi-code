@@ -35,6 +35,7 @@ function makeHost() {
       toolOutputExpanded: false,
       transcriptContainer: { addChild: vi.fn() },
       ui: { requestRender: vi.fn() },
+      footer: { setStreamingSpeed: vi.fn() },
     },
     session: {},
     aborted: false,

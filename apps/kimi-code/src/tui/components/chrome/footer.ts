@@ -27,6 +27,11 @@ import {
   type GitStatusSource,
 } from '#/utils/git/git-status';
 import {
+  formatSpeed,
+  formatTokensPerSecond,
+  type SpeedTotals,
+} from '#/utils/usage/speed';
+import {
   formatTokenCount,
   usagePercent,
   usagePercentFromRatio,
@@ -42,6 +47,7 @@ const GOAL_TIMER_INTERVAL_MS = 1_000;
 
 const TIP_ROTATE_INTERVAL_MS = 10_000;
 const TIP_SEPARATOR = ' | ';
+const SPEED_CONTEXT_SEPARATOR = ' · ';
 
 export function buildWeightedTips(tips: readonly ToolbarTip[]): readonly ToolbarTip[] {
   const items = tips.map((t) => ({
@@ -157,9 +163,9 @@ function shortenCwd(path: string, home: string | undefined): string {
 function formatContextStatus(usage: number, tokens?: number, maxTokens?: number): string {
   if (maxTokens !== undefined && maxTokens > 0 && tokens !== undefined) {
     const pct = String(usagePercent(tokens, maxTokens));
-    return `context: ${pct}% (${formatTokenCount(tokens)}/${formatTokenCount(maxTokens)})`;
+    return `context ${pct}% (${formatTokenCount(tokens)}/${formatTokenCount(maxTokens)})`;
   }
-  return `context: ${String(usagePercentFromRatio(usage))}%`;
+  return `context ${String(usagePercentFromRatio(usage))}%`;
 }
 
 function formatWorktreeCwd(worktree: NonNullable<AppState['worktree']>, cwd: string, colors: ColorPalette): string {
@@ -209,6 +215,8 @@ export class FooterComponent implements Component {
   private statusLineRunner: StatusLineCommandRunner | null = null;
   private backgroundBashTaskCount = 0;
   private backgroundAgentCount = 0;
+  private backgroundAgentSpeedTokPerSecond: number | undefined;
+  private streamingSpeed: SpeedTotals | undefined;
 
   constructor(state: AppState, onRefresh: () => void = () => {}, runningFullscreen = false) {
     this.state = state;
@@ -288,9 +296,18 @@ export class FooterComponent implements Component {
     this.expandHintProvider = provider;
   }
 
-  setBackgroundCounts(counts: { bashTasks: number; agentTasks: number }): void {
+  setBackgroundCounts(counts: {
+    bashTasks: number;
+    agentTasks: number;
+    agentSpeedTokPerSecond?: number;
+  }): void {
     this.backgroundBashTaskCount = Math.max(0, counts.bashTasks);
     this.backgroundAgentCount = Math.max(0, counts.agentTasks);
+    this.backgroundAgentSpeedTokPerSecond = counts.agentSpeedTokPerSecond;
+  }
+
+  setStreamingSpeed(totals: SpeedTotals | undefined): void {
+    this.streamingSpeed = totals;
   }
 
   refreshGitStatus(): void {
@@ -363,29 +380,44 @@ export class FooterComponent implements Component {
       state.maxContextTokens,
     );
     const contextWidth = visibleWidth(contextText);
+    let speedText =
+      this.streamingSpeed === undefined ? undefined : formatSpeed(this.streamingSpeed);
+    if (
+      speedText !== undefined &&
+      visibleWidth(speedText + SPEED_CONTEXT_SEPARATOR) + contextWidth + 1 > width
+    ) {
+      speedText = undefined;
+    }
+    const speedWidth =
+      speedText === undefined ? 0 : visibleWidth(speedText + SPEED_CONTEXT_SEPARATOR);
+    const speedPrefix =
+      speedText === undefined
+        ? ''
+        : chalk.hex(colors.textDim)(speedText + SPEED_CONTEXT_SEPARATOR);
     let line2: string;
     const hint =
       this.transientHint !== null && this.transientHint.length > 0 && this.transientHintSpinning
         ? `${this.transientSpinner.current} ${this.transientHint}`
         : (this.transientHint ?? this.warningHint);
     if (hint) {
-      const maxHintWidth = Math.max(0, width - contextWidth - 1);
+      const maxHintWidth = Math.max(0, width - contextWidth - speedWidth - 1);
       const shownHint =
         visibleWidth(hint) <= maxHintWidth ? hint : truncateToWidth(hint, maxHintWidth, '…');
       const hintWidth = visibleWidth(shownHint);
-      const pad = Math.max(0, width - hintWidth - contextWidth);
+      const pad = Math.max(0, width - hintWidth - speedWidth - contextWidth);
       line2 =
         chalk.hex(colors.warning).bold(shownHint) +
         ' '.repeat(pad) +
+        speedPrefix +
         chalk.hex(colors.text)(contextText);
     } else {
       const shortcut = customLine !== null ? this.expandShortcut() : null;
       const left =
-        shortcut !== null && visibleWidth(shortcut) + 1 + contextWidth <= width
+        shortcut !== null && visibleWidth(shortcut) + 1 + speedWidth + contextWidth <= width
           ? chalk.hex(colors.textDim)(shortcut)
           : '';
-      const leftPad = Math.max(0, width - visibleWidth(left) - contextWidth);
-      line2 = left + ' '.repeat(leftPad) + chalk.hex(colors.text)(contextText);
+      const leftPad = Math.max(0, width - visibleWidth(left) - speedWidth - contextWidth);
+      line2 = left + ' '.repeat(leftPad) + speedPrefix + chalk.hex(colors.text)(contextText);
     }
 
     return [truncateToWidth(line1, width), truncateToWidth(line2, width)];
@@ -475,8 +507,13 @@ export class FooterComponent implements Component {
     }
     if (this.backgroundAgentCount > 0) {
       const noun = this.backgroundAgentCount === 1 ? 'agent' : 'agents';
+      const speed =
+        this.backgroundAgentSpeedTokPerSecond === undefined
+          ? undefined
+          : formatTokensPerSecond(this.backgroundAgentSpeedTokPerSecond);
+      const suffix = speed === undefined ? '' : ` · ${speed}`;
       taskBadges.push(
-        chalk.hex(colors.primary)(`[${String(this.backgroundAgentCount)} ${noun} running]`),
+        chalk.hex(colors.primary)(`[${String(this.backgroundAgentCount)} ${noun} running${suffix}]`),
       );
     }
     slots['tasks'] = taskBadges;

@@ -393,7 +393,7 @@ describe('FooterComponent ctrl+o hint with a status_line command', () => {
     expect(line1).toContain('my-custom-status');
     expect(line1).not.toContain('ctrl+o');
     expect(line2).toContain('ctrl+o expand');
-    expect(line2).toContain('context:');
+    expect(line2).toContain('context ');
     footer.dispose();
   });
 });
