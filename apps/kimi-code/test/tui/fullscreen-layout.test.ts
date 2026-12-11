@@ -290,14 +290,13 @@ function rightClick(vt: VirtualTerminal, column: number, row: number): void {
   const termProgram = process.env['TERM_PROGRAM'];
   if (!platform) throw new Error('process.platform descriptor missing');
   Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' });
-  delete process.env['TERM_PROGRAM'];
+  vi.stubEnv('TERM_PROGRAM', undefined);
   try {
     vt.sendInput(`\u001B[<2;${column + 1};${row + 1}M`);
     vt.sendInput(`\u001B[<2;${column + 1};${row + 1}m`);
   } finally {
     Object.defineProperty(process, 'platform', platform);
-    if (termProgram === undefined) delete process.env['TERM_PROGRAM'];
-    else process.env['TERM_PROGRAM'] = termProgram;
+    vi.stubEnv('TERM_PROGRAM', termProgram);
   }
 }
 
@@ -3627,7 +3626,7 @@ describe('fullscreen layout', () => {
     }
   });
 
-  it('moves the docked editor caret to the active drag endpoint', async () => {
+  it('keeps the docked editor caret at its pre-drag position while selecting', async () => {
     const { state, vt } = await mountFullscreen();
     try {
       const alt = state.ui as TuiAltScreen;
@@ -3651,13 +3650,13 @@ describe('fullscreen layout', () => {
       vt.sendInput(`\u001B[<32;${endpoint + 1};${secondRow + 1}M`);
       await vt.waitForRender();
 
-      expect(state.editor.getCursor()).toEqual({ line: 1, col: 1 });
-      expect(vt.getCursorPosition()).toEqual({ x: endpoint, y: secondRow });
-      expect(highlightedText(alt.getScreenLines()[thirdRow]!)).toEqual([]);
+      expect(state.editor.getCursor()).toEqual({ line: 2, col: 3 });
+      expect(vt.getCursorPosition()).toEqual({ x: rows[thirdRow]!.indexOf('eee') + 3, y: thirdRow });
+      expect(highlightedText(alt.getScreenLines()[thirdRow]!)).toEqual([' ']);
       vt.sendInput(`\u001B[<0;${endpoint + 1};${secondRow + 1}m`);
       await vt.waitForRender();
-      expect(state.editor.getCursor()).toEqual({ line: 1, col: 1 });
-      expect(vt.getCursorPosition()).toEqual({ x: endpoint, y: secondRow });
+      expect(state.editor.getCursor()).toEqual({ line: 2, col: 3 });
+      expect(vt.getCursorPosition()).toEqual({ x: rows[thirdRow]!.indexOf('eee') + 3, y: thirdRow });
     } finally {
       state.ui.stop();
     }
@@ -4366,9 +4365,6 @@ describe('runtime TUI mode switching', () => {
     vi.stubEnv('TERM', 'xterm-256color');
     vi.stubEnv('TERMUX_VERSION', '');
     vi.stubEnv('TMUX', '');
-    onTestFinished(() => {
-      vi.unstubAllEnvs();
-    });
 
     const { tui, vt } = mountKimiTui('regular', { height: 12 });
     const host = tui as unknown as SlashCommandHost;

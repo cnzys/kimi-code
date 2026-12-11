@@ -260,7 +260,6 @@ describe('createTUIState', () => {
     const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
     onTestFinished(() => {
       nowSpy.mockRestore();
-      vi.unstubAllEnvs();
     });
 
     const { ui, vt } = await mountFullscreenWheelProbe(undefined);

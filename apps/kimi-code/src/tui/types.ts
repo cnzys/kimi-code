@@ -220,7 +220,7 @@ export type TranscriptEntryKind =
   | 'cron'
   | 'goal';
 
-export type SkillActivationTrigger = 'user-slash' | 'model-tool' | 'nested-skill';
+export type SkillActivationTrigger = 'user-slash' | 'model-tool';
 
 export interface PluginCommandTranscriptData {
   readonly activationId: string;
@@ -286,7 +286,7 @@ export interface InlineSkillActivation {
   readonly occurrences?: readonly { commandName: string; start: number }[];
 }
 
-export type ModelSwitchPersistence = 'session' | 'model' | 'model-and-effort';
+export type ModelSwitchPersistence = 'session' | 'model';
 
 interface QueuedEntryBase {
   readonly text: string;

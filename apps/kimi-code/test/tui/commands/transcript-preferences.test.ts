@@ -268,8 +268,9 @@ describe('scroll speed preference', () => {
     });
 
     showSettingsSelector(host);
-    const settings = mounted!;
-    for (let i = 0; i < 7; i++) settings.handleInput('\u001B[B');
+    const settings = mounted! as typeof mounted & { selectedValue(): string | undefined };
+    for (let i = 0; i < 20 && settings.selectedValue() !== 'scrollSpeed'; i++) settings.handleInput('\u001B[B');
+    expect(settings.selectedValue()).toBe('scrollSpeed');
     settings.handleInput('\r');
 
     const picker = mounted!;

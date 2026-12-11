@@ -75,7 +75,6 @@ export function runCommandAsync(
     const chunks: Buffer[] = [];
     let totalBytes = 0;
     let settled = false;
-    let timer: ReturnType<typeof setTimeout>;
 
     const claim = (): boolean => {
       if (settled) return false;
@@ -84,7 +83,7 @@ export function runCommandAsync(
       return true;
     };
 
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       child.kill();
       if (claim()) resolve({ ok: false, stdout: Buffer.alloc(0) });
     }, timeoutMs);
