@@ -53,7 +53,8 @@ export function projectTranscript(
   const foldsUnplaced = folding === 'all';
   const projections: TranscriptProjection[] = [];
   const place = (item: TranscriptItem): TranscriptProjection =>
-    unfolded === 'row' && item.kind === 'logical' && item.family === 'tool' && item.event.kind !== 'silent'
+    unfolded === 'row' && item.kind === 'logical' && item.family === 'tool' &&
+    item.event.kind !== 'silent' && item.event.kind !== 'todo'
       ? { kind: 'row', item }
       : { kind: 'single', item };
   let run: LogicalTranscriptItem[] = [];

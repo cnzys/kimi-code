@@ -158,7 +158,7 @@ const TOOL_PROFILES: Readonly<Record<string, ToolProfile>> = {
   TaskList: { foldClass: 'explore', event: 'query' },
   GetGoal: { foldClass: 'explore', event: 'query' },
   CronList: { foldClass: 'explore', event: 'query' },
-  TodoList: { foldClass: 'explore', event: 'todo' },
+  TodoList: { foldClass: 'never', event: 'todo' },
   select_tools: { foldClass: 'explore', event: 'silent' },
   Bash: { foldClass: 'explore', event: 'command' },
   Edit: { foldClass: 'all', event: 'edit' },

@@ -354,7 +354,6 @@ describe('transcript projection', () => {
       tool('TaskOutput'),
       tool('Edit', { path: '/work/a.ts', old_string: 'a', new_string: 'b' }),
       tool('Bash', { command: 'git status' }),
-      tool('TodoList'),
       tool('TaskList'),
       tool('Skill'),
       tool('WebSearch'),
@@ -374,7 +373,6 @@ describe('transcript projection', () => {
       'fetched 1 page',
       'ran 1 web search',
       'loaded 1 skill',
-      'updated todos',
       'ran 1 command',
       'edited 1 file',
       'checked 1 task',
@@ -1184,6 +1182,37 @@ describe('fold rules', () => {
     ];
 
     expect(project(components, options({ toolCallDensity })).map((item) => item.kind)).toEqual(kinds);
+  });
+
+  it.each([
+    ['compact', ['group', 'single', 'group']],
+    ['balanced', ['group', 'single', 'group']],
+    ['detailed', ['group', 'single', 'group']],
+  ] as const)('keeps todo calls out of the groups and shows them as cards in %s', (toolCallDensity, kinds) => {
+    const todo = tool('TodoList', { todos: [{ title: 'Verify layout', status: 'in_progress' }] });
+    const components = [
+      thought(1000),
+      tool('Read', { path: '/work/a.ts' }),
+      todo,
+      tool('Grep', { pattern: 'needle' }),
+    ];
+
+    const projections = project(components, options({ toolCallDensity }));
+    expect(projections.map((item) => item.kind)).toEqual(kinds);
+    expect(projections[1]).toMatchObject({
+      kind: 'single',
+      item: { kind: 'logical', family: 'tool', event: { kind: 'todo' }, display: todo },
+    });
+    const groups = projections.filter((projection): projection is GroupProjection => projection.kind === 'group');
+    expect(groups[0]?.members.map((item) => item.display)).toEqual([components[0], components[1]]);
+    expect(groups[1]?.members.map((item) => item.display)).toEqual([components[3]]);
+    for (const group of groups) {
+      expect([...group.members, ...group.pending].map((item) => item.display)).not.toContain(todo);
+    }
+  });
+
+  it('shows a lone TodoList call as a full card instead of a row in compact density', () => {
+    expect(project([tool('TodoList', { todos: [] })], compact).map((item) => item.kind)).toEqual(['single']);
   });
 
   it.each([

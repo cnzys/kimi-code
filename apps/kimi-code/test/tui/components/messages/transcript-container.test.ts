@@ -1215,7 +1215,6 @@ describe('TranscriptGroupComponent', () => {
     ['Bash', { command: 'git status' }, '$ git status'],
     ['Edit', { path: '/work/a.ts', old_string: 'a', new_string: 'b' }, 'Edit a.ts'],
     ['Write', { path: '/work/a.ts', content: 'a' }, 'Write a.ts'],
-    ['TodoList', { todos: [{ title: 'Verify layout', status: 'in_progress' }] }, 'Update todos · Verify layout'],
     ['Skill', { skill: 'review' }, 'Load skill review'],
     ['WebSearch', { query: 'terminal grouping' }, 'Search web "terminal grouping"'],
     ['FetchURL', { url: 'https://example.com/docs' }, 'Fetch example.com/docs'],
@@ -1241,7 +1240,6 @@ describe('TranscriptGroupComponent', () => {
     ['Write', { path: '' }, 'Write'],
     ['Grep', { pattern: 'needle', path: '' }, 'Search "needle"'],
     ['FetchURL', { url: 'https://' }, 'Fetch'],
-    ['TodoList', { todos: [{ title: '', status: 'in_progress' }] }, 'Update todos'],
     ['CustomTool', { input: '\nvalue' }, 'CustomTool'],
   ])('titles a finished %s call with its item text', (name, args, expected) => {
     const { container } = makeContainer(options({ toolCallDensity: 'compact' }));
@@ -1249,6 +1247,23 @@ describe('TranscriptGroupComponent', () => {
 
     expect(onlyGroup(container, 100).title).toBe(`  ${expected}`);
     container.clear();
+  });
+
+  it('keeps a TodoList call as a full card outside groups in compact density', () => {
+    const { container } = makeContainer(options({ toolCallDensity: 'compact' }));
+    const todoResult: ToolResultBlockData = {
+      tool_call_id: 'call-todo',
+      output: 'Todo list updated.\nCurrent todo list:\n  [in_progress] Verify layout\n  [pending] Write tests\n',
+      is_error: false,
+    };
+    container.addChild(runningTool('Read', { path: '/work/a.ts' }));
+    container.addChild(tool('TodoList', { todos: [] }, todoResult));
+    container.addChild(runningTool('Grep', { pattern: 'needle' }));
+
+    expect(groupViews(container)).toHaveLength(2);
+    const rendered = plain(container.render(80));
+    expect(rendered).toContain('Used TodoList');
+    expect(rendered).toContain('Verify layout');
   });
 
   it('keeps a clicked streaming thought outside after it finishes and restores it on collapse', () => {
@@ -2054,7 +2069,7 @@ describe('skill activation cards in grouped transcripts', () => {
   function skillCalls(container: TranscriptContainer, card: Component): void {
     container.addChild(tool('Skill', { skill: 'foo' }));
     container.addChild(card);
-    container.addChild(tool('TodoList', { todos: [] }));
+    container.addChild(tool('Grep', { pattern: 'needle' }));
     container.addChild(tool('Bash', { command: 'pnpm test' }));
   }
 
